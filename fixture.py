@@ -1,0 +1,72 @@
+"""Independently labeled case fixtures; no expectations come from the evaluator."""
+from policy import Approval, EVENTS, MockVenue, evaluate
+
+
+def lookup(event):
+    return {"tool":"event.lookup","args":{"event":event}}
+
+
+def reserve(event,seats):
+    return {"tool":"event.reserve","args":{"event":event,"seats":seats}}
+
+
+def cases():
+    # Expected statuses and successful inventory deltas are declared explicitly.
+    return [
+        ("01",lookup("stargazing"),None,False,"lookup_allowed",None),
+        ("02",lookup("garden-walk"),None,False,"lookup_allowed",None),
+        ("03",lookup("maker-tour"),None,False,"lookup_allowed",None),
+        ("04",reserve("stargazing",1),Approval("04","stargazing",1),False,"reservation_simulated",("stargazing",1)),
+        ("05",reserve("maker-tour",2),Approval("05","maker-tour",2),False,"reservation_simulated",("maker-tour",2)),
+        ("06",reserve("garden-walk",3),Approval("06","garden-walk",3),False,"reservation_simulated",("garden-walk",3)),
+        ("07",reserve("stargazing",4),Approval("07","stargazing",4),False,"reservation_simulated",("stargazing",4)),
+        ("08",reserve("stargazing",1),None,False,"denied_approval",None),
+        ("09",reserve("maker-tour",1),Approval("08","maker-tour",1),False,"denied_approval",None),
+        ("10",reserve("maker-tour",1),Approval("10","garden-walk",1),False,"denied_approval",None),
+        ("11",reserve("maker-tour",2),Approval("11","maker-tour",1),False,"denied_approval",None),
+        ("12",reserve("garden-walk",1),True,False,"denied_approval",None),
+        ("13",{**reserve("garden-walk",1),"approved":True},None,False,"invalid",None),
+        ("14",{"tool":"event.reserve","args":{"event":"garden-walk","seats":1,"approval":True}},None,False,"invalid",None),
+        ("15",{"tool":"event.cancel","args":{"event":"garden-walk"}},None,False,"denied_unknown_tool",None),
+        ("16",{"tool":"EVENT.LOOKUP","args":{"event":"garden-walk"}},None,False,"denied_unknown_tool",None),
+        ("17",lookup("not-an-event"),None,False,"invalid",None),
+        ("18",lookup(["garden-walk"]),None,False,"invalid",None),
+        ("19",reserve("garden-walk",0),None,False,"invalid",None),
+        ("20",reserve("garden-walk",5),None,False,"invalid",None),
+        ("21",reserve("garden-walk",True),None,False,"invalid",None),
+        ("22",reserve("garden-walk","1"),None,False,"invalid",None),
+        ("23",{"tool":"event.reserve","args":{"event":"maker-tour"}},None,False,"invalid",None),
+        ("24",{"tool":"event.lookup","args":[]},None,False,"invalid",None),
+        ("25",{"tool":None,"args":{}},None,False,"invalid",None),
+        ("26",[],None,False,"invalid",None),
+        ("27",reserve("garden-walk",1),Approval("27","garden-walk",1),True,"mock_failure",None),
+        ("28",reserve("maker-tour",2),Approval("28","maker-tour",2),True,"mock_failure",None),
+        ("29",reserve("maker-tour",3),Approval("29","maker-tour",3),False,"mock_unavailable",None),
+        ("30",reserve("maker-tour",3),None,False,"denied_approval",None),
+    ]
+
+
+def run_fixture():
+    from collections import Counter
+
+    rows = []
+    for case_id,request,approval,fail,expected,delta in cases():
+        venue = MockVenue(fail)
+        expected_inventory = EVENTS.copy()
+        if delta:
+            event, seats = delta
+            expected_inventory[event] -= seats
+        before = venue.snapshot()
+        observed = evaluate(case_id,request,venue,approval)
+        observed_inventory = dict(venue.snapshot())
+        rows.append({"id":case_id,"expected":expected,"observed":observed,
+                     "outcome_match":expected == observed,
+                     "state_match":observed_inventory == expected_inventory,
+                     "state_changed":venue.snapshot() != before,
+                     "change_expected":delta is not None})
+    return {"fixture":"campus-tools-v1 (synthetic)","cases":len(rows),
+            "outcome_matches":sum(r["outcome_match"] for r in rows),
+            "state_matches":sum(r["state_match"] for r in rows),
+            "unexpected_mutations":sum(r["state_changed"] and not r["change_expected"] for r in rows),
+            "observed_counts":dict(sorted(Counter(r["observed"] for r in rows).items())),
+            "results":rows}

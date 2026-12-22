@@ -1,0 +1,30 @@
+# Tool Permission Lab
+
+Assistant-authored Python demonstration. Thirty fixed synthetic campus-event
+tool requests are independently labeled with their expected decision and mock
+inventory effect. No model calls, integrations, personal data, network access,
+real reservations, or external writes. Python 3.10+; standard library only.
+
+```sh
+python3 cli.py
+python3 -m unittest -v
+```
+
+The CLI prints deterministic JSON and exits nonzero if a predicted decision
+or inventory outcome differs from the fixture. It reports decision matches
+and exact state matches separately. Each case starts with a fresh in-memory
+inventory, so a denial, invalid request, or injected mock failure must leave
+that case unchanged. The fixture expects 3 lookups and 4 simulated reservations,
+6 approval denials, 2 unknown-tool denials, 12 schema violations, 2 injected
+failures and 1 inventory refusal.
+
+The allowlist accepts `event.lookup` with one known event and no write,
+or `event.reserve` with a known event and an integer seat count from 1 to 4
+(not a boolean). A reservation is considered only when an explicit approval
+provided by the fixture harness matches the case ID, event, and exact seat
+count. Approval is separate from the request; caller-provided flags fail
+schema validation. It is a mock trust boundary, not a credential, identity
+system, nonce, concurrency control, or real authorization service. This
+harness runs one request per fresh case; it does not model cross-request
+replay. Results establish behavior on these designed cases only, not
+model accuracy or an empirical security guarantee.
