@@ -44,3 +44,24 @@ The default 30-case fixture is unchanged.
 This models only a single-threaded synthetic session. It does not address
 real service authorization, crash recovery, ambiguous network failures,
 concurrent writes, or persistence across processes.
+
+### A response is lost after a mock effect
+
+```sh
+python3 cli.py --ambiguity
+```
+
+This separate seven-step fixture deducts mock inventory and then simulates
+the reservation response being lost. Unlike the pre-mutation failure in
+`--sequence`, a missing response here cannot safely trigger a retry. The
+session marks that grant uncertain and refuses matching writes until the
+session ends; no auto-retry or reconciliation is implemented. A permitted
+read-only lookup does not clear uncertainty. An inventory read cannot prove
+which individual action changed stock. The test harness sees mock state
+only to check the fixture; the permission rule does not infer an outcome
+from it. An independent grant remains usable.
+
+This is a synchronous, in-memory synthetic example with full expected
+inventory and ledger snapshots, not production authorization, persistent
+recovery or a distributed exactly-once guarantee. The default and
+`--sequence` fixtures are unchanged.

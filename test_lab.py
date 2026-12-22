@@ -60,6 +60,22 @@ class LabTest(unittest.TestCase):
         self.assertEqual(session.request("a",reserve("garden-walk",1)),"denied_replay")
         self.assertEqual(dict(venue.snapshot())["garden-walk"],2)
 
+    def test_response_loss_cli_fails_closed(self):
+        cmd = [sys.executable,Path(__file__).with_name("cli.py"),"--ambiguity"]
+        first = subprocess.check_output(cmd,text=True,timeout=5)
+        self.assertEqual(first,subprocess.check_output(cmd,text=True,timeout=5))
+        report = json.loads(first)
+        self.assertEqual((report["cases"],report["outcome_matches"],report["state_matches"],report["unexpected_mutations"]),(7,7,7,0))
+        rows = report["results"]
+        self.assertEqual([r["observed"] for r in rows],[
+            "mock_response_lost","denied_uncertain","lookup_allowed","invalid",
+            "denied_approval","reservation_simulated","denied_uncertain"])
+        self.assertEqual([r["state"]["inventory"]["garden-walk"] for r in rows],[1,1,1,1,1,0,0])
+        self.assertTrue(all(r["state"]["uncertain"]==["a"] for r in rows))
+        self.assertEqual([r["state"]["consumed"] for r in rows],[[],[],[],[],[],["b"],["b"]])
+        invalid = subprocess.run(cmd+["--sequence"],capture_output=True,text=True,timeout=5)
+        self.assertEqual(invalid.returncode,2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -113,3 +113,42 @@ def run_sequence():
             "state_matches":sum(row["state_match"] for row in rows),
             "unexpected_mutations":sum(row["unexpected_mutation"] for row in rows),
             "results":rows}
+
+
+def run_ambiguity():
+    from policy import MockSession
+
+    venue = MockVenue()
+    session = MockSession(venue,[
+        Approval("a","garden-walk",2), Approval("b","garden-walk",1),
+    ])
+    # Independent fixture oracles; inventory is known to the test harness only.
+    steps = [
+        ("a",reserve("garden-walk",2),True,"mock_response_lost",1,(),("a",)),
+        ("a",reserve("garden-walk",2),False,"denied_uncertain",1,(),("a",)),
+        ("a",lookup("garden-walk"),False,"lookup_allowed",1,(),("a",)),
+        ("a",reserve("garden-walk",True),False,"invalid",1,(),("a",)),
+        ("a",reserve("garden-walk",1),False,"denied_approval",1,(),("a",)),
+        ("b",reserve("garden-walk",1),False,"reservation_simulated",0,("b",),("a",)),
+        ("a",reserve("garden-walk",2),False,"denied_uncertain",0,("b",),("a",)),
+    ]
+    rows = []
+    prior = venue.snapshot()
+    for case_id,request,lose,expected,seats,consumed,uncertain in steps:
+        venue.lose_response = lose
+        observed = session.request(case_id,request)
+        snapshot = venue.snapshot()
+        expected_state = {"inventory":{"garden-walk":seats,"maker-tour":2,"stargazing":4},
+                          "consumed":list(consumed),"uncertain":list(uncertain)}
+        observed_state = {"inventory":dict(snapshot),"consumed":sorted(session.used),
+                          "uncertain":sorted(session.uncertain)}
+        rows.append({"case_id":case_id,"expected":expected,"observed":observed,
+                     "expected_state":expected_state,"state":observed_state,
+                     "outcome_match":expected == observed,"state_match":expected_state == observed_state,
+                     "unexpected_mutation":snapshot != prior and expected not in
+                         {"mock_response_lost","reservation_simulated"}})
+        prior = snapshot
+    return {"fixture":"campus-tools-ambiguity-v1 (synthetic)","cases":len(rows),
+            "outcome_matches":sum(r["outcome_match"] for r in rows),
+            "state_matches":sum(r["state_match"] for r in rows),
+            "unexpected_mutations":sum(r["unexpected_mutation"] for r in rows),"results":rows}
