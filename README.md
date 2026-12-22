@@ -65,3 +65,25 @@ This is a synchronous, in-memory synthetic example with full expected
 inventory and ledger snapshots, not production authorization, persistent
 recovery or a distributed exactly-once guarantee. The default and
 `--sequence` fixtures are unchanged.
+
+### Reconcile using a separate mock receipt source
+
+```sh
+python3 cli.py --reconciliation
+```
+
+A dedicated synthetic venue records an applied receipt when the mock
+reservation changes inventory. If its immediate response is lost, the
+separate session ledger still marks the grant uncertain and denies writes.
+The session can ask the fixture's trusted service lookup for evidence; it
+does not accept receipts from caller arguments and does not read current
+inventory to infer success. Missing, malformed, mismatched or inconclusive
+results leave uncertainty unchanged. Only an applied receipt matching the
+approved case ID, event and exact seat count changes the grant from
+uncertain to consumed. This changes only the ledger and never tries the
+reservation again.
+
+The nine-step sequence compares complete expected mock inventory, service
+receipt and session ledger after each action. This is synchronous and
+in-memory; the trusted lookup is a fixture dependency, not a credential,
+authentication scheme or production delivery/reconciliation guarantee.

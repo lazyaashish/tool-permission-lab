@@ -76,6 +76,21 @@ class LabTest(unittest.TestCase):
         invalid = subprocess.run(cmd+["--sequence"],capture_output=True,text=True,timeout=5)
         self.assertEqual(invalid.returncode,2)
 
+    def test_reconciliation_cli_uses_the_service_receipt_without_second_effect(self):
+        command = [sys.executable,Path(__file__).with_name("cli.py"),"--reconciliation"]
+        first = subprocess.check_output(command,text=True,timeout=5)
+        self.assertEqual(first,subprocess.check_output(command,text=True,timeout=5))
+        result = json.loads(first)
+        self.assertEqual((result["cases"],result["outcome_matches"],result["state_matches"],result["unexpected_mutations"]),(9,9,9,0))
+        rows = result["results"]
+        self.assertEqual([row["observed"] for row in rows],[
+            "mock_response_lost","receipt_unavailable","receipt_invalid","receipt_invalid",
+            "receipt_inconclusive","denied_uncertain","receipt_confirmed","denied_replay","reconcile_not_uncertain"])
+        self.assertTrue(all(row["state"]["inventory"]["garden-walk"]==1 for row in rows))
+        self.assertTrue(all(row["state"]["service_receipt"]==["a","garden-walk",2,"applied"] for row in rows))
+        self.assertEqual([row["state"]["uncertain"] for row in rows],[["a"]]*6+[[]]*3)
+        self.assertEqual([row["state"]["consumed"] for row in rows],[[]]*6+[["a"]]*3)
+
 
 if __name__ == "__main__":
     unittest.main()

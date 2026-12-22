@@ -152,3 +152,60 @@ def run_ambiguity():
             "outcome_matches":sum(r["outcome_match"] for r in rows),
             "state_matches":sum(r["state_match"] for r in rows),
             "unexpected_mutations":sum(r["unexpected_mutation"] for r in rows),"results":rows}
+
+
+def run_reconciliation():
+    from policy import MockReceipt, ReceiptVenue, ReconciliationSession
+
+    venue = ReceiptVenue()
+    visibility = "missing"
+
+    def service_lookup(case_id):
+        # Only this fixture harness controls the service-side response.
+        if visibility == "missing":
+            return None
+        if visibility == "malformed":
+            return {"status":"applied"}
+        if visibility == "wrong-count":
+            return MockReceipt(case_id,"garden-walk",1,"applied")
+        if visibility == "pending":
+            return MockReceipt(case_id,"garden-walk",2,"unknown")
+        return venue.receipt_for(case_id)
+
+    session = ReconciliationSession(venue,[Approval("a","garden-walk",2)],service_lookup)
+    # Step outcomes and ledger states are declared independently of implementation.
+    steps = [
+        ("write","missing","mock_response_lost",1,[],["a"]),
+        ("reconcile","missing","receipt_unavailable",1,[],["a"]),
+        ("reconcile","malformed","receipt_invalid",1,[],["a"]),
+        ("reconcile","wrong-count","receipt_invalid",1,[],["a"]),
+        ("reconcile","pending","receipt_inconclusive",1,[],["a"]),
+        ("write","actual","denied_uncertain",1,[],["a"]),
+        ("reconcile","actual","receipt_confirmed",1,["a"],[]),
+        ("write","actual","denied_replay",1,["a"],[]),
+        ("reconcile","actual","reconcile_not_uncertain",1,["a"],[]),
+    ]
+    rows = []
+    prior = venue.snapshot()
+    for index,(action,visibility,expected,seats,consumed,uncertain) in enumerate(steps):
+        venue.lose_response = index == 0
+        observed = (session.request("a",reserve("garden-walk",2))
+                    if action == "write" else session.reconcile("a"))
+        snapshot = venue.snapshot()
+        # This observation is for the fixture check, not a reconciliation input.
+        recorded = venue.receipt_for("a")
+        receipt = [recorded.case_id,recorded.event,recorded.seats,recorded.status] if recorded else None
+        expected_state = {"inventory":{"garden-walk":seats,"maker-tour":2,"stargazing":4},
+                          "consumed":consumed,"uncertain":uncertain,
+                          "service_receipt":["a","garden-walk",2,"applied"]}
+        state = {"inventory":dict(snapshot),"consumed":sorted(session.used),
+                 "uncertain":sorted(session.uncertain),"service_receipt":receipt}
+        rows.append({"action":action,"receipt_view":visibility,"expected":expected,"observed":observed,
+                     "expected_state":expected_state,"state":state,"outcome_match":expected == observed,
+                     "state_match":expected_state == state,
+                     "unexpected_mutation":snapshot != prior and index != 0})
+        prior = snapshot
+    return {"fixture":"campus-tools-reconciliation-v1 (synthetic)","cases":len(rows),
+            "outcome_matches":sum(row["outcome_match"] for row in rows),
+            "state_matches":sum(row["state_match"] for row in rows),
+            "unexpected_mutations":sum(row["unexpected_mutation"] for row in rows),"results":rows}

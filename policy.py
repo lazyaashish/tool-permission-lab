@@ -19,6 +19,9 @@ class MockVenue:
         self.fail = fail
         self.lose_response = False
 
+    def apply(self, case_id, event, seats):
+        self.remaining[event] -= seats
+
     def snapshot(self):
         return tuple(sorted(self.remaining.items()))
 
@@ -52,7 +55,7 @@ def evaluate(case_id, request, venue, approval=None, *, consumed=False, uncertai
         return "mock_failure"
     if venue.remaining[event] < seats:
         return "mock_unavailable"
-    venue.remaining[event] -= seats
+    venue.apply(case_id,event,seats)
     if venue.lose_response:
         return "mock_response_lost"
     return "reservation_simulated"
@@ -76,3 +79,50 @@ class MockSession:
         elif outcome == "mock_response_lost":
             self.uncertain.add(case_id)
         return outcome
+
+@dataclass(frozen=True)
+class MockReceipt:
+    case_id: str
+    event: str
+    seats: int
+    status: str
+
+
+class ReceiptVenue(MockVenue):
+    """Service-side effect and receipt state, separate from the session ledger."""
+    def __init__(self):
+        super().__init__()
+        self._receipts = {}
+
+    def apply(self, case_id, event, seats):
+        super().apply(case_id,event,seats)
+        self._receipts[case_id] = MockReceipt(case_id,event,seats,"applied")
+
+    def receipt_for(self, case_id):
+        return self._receipts.get(case_id)
+
+
+class ReconciliationSession(MockSession):
+    def __init__(self, venue, approvals, trusted_receipt_lookup):
+        super().__init__(venue,approvals)
+        self._receipt_for = trusted_receipt_lookup
+
+    def reconcile(self, case_id):
+        if type(case_id) is not str:
+            return "invalid"
+        if case_id not in self.uncertain:
+            return "reconcile_not_uncertain"
+        grant = self.grants[case_id]
+        receipt = self._receipt_for(case_id)
+        if receipt is None:
+            return "receipt_unavailable"
+        if (type(receipt) is not MockReceipt or type(receipt.case_id) is not str
+                or type(receipt.event) is not str or type(receipt.seats) is not int
+                or type(receipt.status) is not str
+                or (receipt.case_id,receipt.event,receipt.seats) != (grant.case_id,grant.event,grant.seats)):
+            return "receipt_invalid"
+        if receipt.status != "applied":
+            return "receipt_inconclusive"
+        self.uncertain.remove(case_id)
+        self.used.add(case_id)
+        return "receipt_confirmed"
