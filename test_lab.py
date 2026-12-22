@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from fixture import lookup, reserve
-from policy import Approval, MockVenue, evaluate
+from policy import Approval, MockVenue, MockSession, evaluate
 
 
 class LabTest(unittest.TestCase):
@@ -38,6 +38,27 @@ class LabTest(unittest.TestCase):
             "lookup_allowed":3,"reservation_simulated":4,"denied_approval":6,
             "denied_unknown_tool":2,"invalid":12,"mock_failure":2,"mock_unavailable":1})
         self.assertEqual(len({r["id"] for r in report["results"]}),30)
+
+    def test_sequence_cli_has_exact_decisions_and_state(self):
+        command = [sys.executable,Path(__file__).with_name("cli.py"),"--sequence"]
+        first = subprocess.check_output(command,text=True,timeout=5)
+        self.assertEqual(first,subprocess.check_output(command,text=True,timeout=5))
+        report = json.loads(first)
+        self.assertEqual((report["cases"],report["outcome_matches"],report["state_matches"],report["unexpected_mutations"]),(9,9,9,0))
+        self.assertEqual([r["observed"] for r in report["results"]],[
+            "lookup_allowed","denied_approval","mock_failure","reservation_simulated","denied_replay",
+            "reservation_simulated","denied_replay","mock_unavailable","denied_approval"])
+        self.assertEqual([r["inventory"]["garden-walk"] for r in report["results"]],[3,3,3,1,1,0,0,0,0])
+        self.assertEqual([r["consumed"] for r in report["results"]],[[],[],[],["a"],["a"],["a","b"],["a","b"],["a","b"],["a","b"]])
+
+    def test_invalid_attempt_does_not_burn_grant(self):
+        venue = MockVenue()
+        session = MockSession(venue,[Approval("a","garden-walk",1)])
+        self.assertEqual(session.request("a",reserve("garden-walk",True)),"invalid")
+        self.assertEqual(session.used,set())
+        self.assertEqual(session.request("a",reserve("garden-walk",1)),"reservation_simulated")
+        self.assertEqual(session.request("a",reserve("garden-walk",1)),"denied_replay")
+        self.assertEqual(dict(venue.snapshot())["garden-walk"],2)
 
 
 if __name__ == "__main__":

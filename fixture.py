@@ -70,3 +70,46 @@ def run_fixture():
             "unexpected_mutations":sum(r["state_changed"] and not r["change_expected"] for r in rows),
             "observed_counts":dict(sorted(Counter(r["observed"] for r in rows).items())),
             "results":rows}
+
+
+def run_sequence():
+    from policy import MockSession
+
+    venue = MockVenue()
+    session = MockSession(venue, [
+        Approval("a","garden-walk",2),
+        Approval("b","garden-walk",1),
+        Approval("c","garden-walk",1),
+    ])
+    # Expected inventory below is a fixture, not calculated from observed decisions.
+    steps = [
+        ("a",lookup("garden-walk"),False,"lookup_allowed",3,()),
+        ("a",reserve("garden-walk",1),False,"denied_approval",3,()),
+        ("a",reserve("garden-walk",2),True,"mock_failure",3,()),
+        ("a",reserve("garden-walk",2),False,"reservation_simulated",1,("a",)),
+        ("a",reserve("garden-walk",2),False,"denied_replay",1,("a",)),
+        ("b",reserve("garden-walk",1),False,"reservation_simulated",0,("a","b")),
+        ("b",reserve("garden-walk",1),False,"denied_replay",0,("a","b")),
+        ("c",reserve("garden-walk",1),False,"mock_unavailable",0,("a","b")),
+        ("d",reserve("garden-walk",1),False,"denied_approval",0,("a","b")),
+    ]
+    rows = []
+    prior = venue.snapshot()
+    for case_id, request, fail, expected, seats, consumed in steps:
+        venue.fail = fail
+        observed = session.request(case_id,request)
+        snapshot = venue.snapshot()
+        inventory = dict(snapshot)
+        grants = tuple(sorted(session.used))
+        rows.append({"case_id":case_id,"expected":expected,"observed":observed,
+                     "expected_inventory":{"stargazing":4,"maker-tour":2,"garden-walk":seats},
+                     "inventory":inventory,"expected_consumed":list(consumed),"consumed":list(grants),
+                     "outcome_match":observed == expected,
+                     "state_match":inventory == {"stargazing":4,"maker-tour":2,"garden-walk":seats} and grants == consumed,
+                     "unexpected_mutation":snapshot != prior and expected != "reservation_simulated"})
+        prior = snapshot
+    return {"fixture":"campus-tools-sequence-v1 (synthetic)","cases":len(rows),
+            "outcome_matches":sum(row["outcome_match"] for row in rows),
+            "state_matches":sum(row["state_match"] for row in rows),
+            "unexpected_mutations":sum(row["unexpected_mutation"] for row in rows),
+            "results":rows}

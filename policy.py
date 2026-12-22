@@ -22,7 +22,7 @@ class MockVenue:
         return tuple(sorted(self.remaining.items()))
 
 
-def evaluate(case_id, request, venue, approval=None):
+def evaluate(case_id, request, venue, approval=None, *, consumed=False):
     if type(request) is not dict or set(request) != {"tool","args"}:
         return "invalid"
     tool, args = request["tool"], request["args"]
@@ -41,11 +41,28 @@ def evaluate(case_id, request, venue, approval=None):
     seats = args["seats"]
     if type(seats) is not int or not 1 <= seats <= 4:
         return "invalid"
-    if type(approval) is not Approval or (approval.case_id, approval.event, approval.seats) != (case_id,event,seats):
+    if type(approval) is not Approval or type(approval.seats) is not int or (approval.case_id, approval.event, approval.seats) != (case_id,event,seats):
         return "denied_approval"
+    if consumed:
+        return "denied_replay"
     if venue.fail:
         return "mock_failure"
     if venue.remaining[event] < seats:
         return "mock_unavailable"
     venue.remaining[event] -= seats
     return "reservation_simulated"
+
+class MockSession:
+    """One synchronous venue and a trusted fixture grant per case ID."""
+
+    def __init__(self, venue, approvals):
+        self.venue = venue
+        self.grants = {grant.case_id:grant for grant in approvals}
+        self.used = set()
+
+    def request(self, case_id, request):
+        outcome = evaluate(case_id,request,self.venue,self.grants.get(case_id),
+                           consumed=case_id in self.used)
+        if outcome == "reservation_simulated":
+            self.used.add(case_id)
+        return outcome

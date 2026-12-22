@@ -24,7 +24,23 @@ or `event.reserve` with a known event and an integer seat count from 1 to 4
 provided by the fixture harness matches the case ID, event, and exact seat
 count. Approval is separate from the request; caller-provided flags fail
 schema validation. It is a mock trust boundary, not a credential, identity
-system, nonce, concurrency control, or real authorization service. This
-harness runs one request per fresh case; it does not model cross-request
-replay. Results establish behavior on these designed cases only, not
+system, nonce, concurrency control, or real authorization service. The default harness runs one request per fresh case. Results establish behavior on these designed cases only, not
 model accuracy or an empirical security guarantee.
+
+### One-use approval in a shared synthetic session
+
+```sh
+python3 cli.py --sequence
+```
+
+A separate nine-step fixture keeps one in-memory inventory and a case-local
+approval ledger. A successful simulated reservation consumes its bound
+approval immediately; an exact replay is denied without changing stock.
+Read-only lookup, argument mismatch, insufficient inventory and the injected
+failure (which occurs before any mutation) do not consume approval. The
+fixture checks the full inventory and approval ledger after every step.
+The default 30-case fixture is unchanged.
+
+This models only a single-threaded synthetic session. It does not address
+real service authorization, crash recovery, ambiguous network failures,
+concurrent writes, or persistence across processes.
