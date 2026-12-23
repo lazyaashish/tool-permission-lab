@@ -65,7 +65,15 @@ class MockSession:
 
     def __init__(self, venue, approvals):
         self.venue = venue
-        self.grants = {grant.case_id:grant for grant in approvals}
+        grants = {}
+        for grant in approvals:
+            if (type(grant) is not Approval or type(grant.case_id) is not str
+                    or not grant.case_id or type(grant.event) is not str
+                    or grant.event not in EVENTS or type(grant.seats) is not int
+                    or not 1 <= grant.seats <= 4 or grant.case_id in grants):
+                raise ValueError("invalid or duplicate fixture grant")
+            grants[grant.case_id] = grant
+        self.grants = grants
         self.used = set()
         self.uncertain = set()
 
@@ -113,7 +121,11 @@ class ReconciliationSession(MockSession):
         if case_id not in self.uncertain:
             return "reconcile_not_uncertain"
         grant = self.grants[case_id]
-        receipt = self._receipt_for(case_id)
+        try:
+            receipt = self._receipt_for(case_id)
+        except TimeoutError:
+            # This fixture models a read outage, not a confirmed write outcome.
+            return "receipt_unavailable"
         if receipt is None:
             return "receipt_unavailable"
         if (type(receipt) is not MockReceipt or type(receipt.case_id) is not str

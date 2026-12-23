@@ -87,3 +87,17 @@ The nine-step sequence compares complete expected mock inventory, service
 receipt and session ledger after each action. This is synchronous and
 in-memory; the trusted lookup is a fixture dependency, not a credential,
 authentication scheme or production delivery/reconciliation guarantee.
+
+### Invalid fixture configuration and receipt outages
+
+The shared-session constructor rejects duplicate case IDs (even identical
+grants), malformed grant types, empty or non-string case IDs, unknown events
+and seat counts outside the allowed integer range before any request runs.
+It does not resolve conflicting grants by order. An empty grant set still
+allows reads but denies reservations. A deliberately injected `TimeoutError`
+in the trusted mock receipt lookup leaves the original grant uncertain and
+blocks retry; only a later matching applied receipt consumes it. The unit
+tests check nine invalid registry inputs and a timeout/recovery sequence with
+unchanged inventory and receipt throughout reconciliation. The four CLI
+fixtures remain unchanged. This is fixture-configuration validation and a
+modeled timeout, not durable or distributed authorization.

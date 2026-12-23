@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from fixture import lookup, reserve
-from policy import Approval, MockVenue, MockSession, evaluate
+from policy import (Approval, MockVenue, MockSession, ReceiptVenue, ReconciliationSession, evaluate)
 
 
 class LabTest(unittest.TestCase):
@@ -90,6 +90,53 @@ class LabTest(unittest.TestCase):
         self.assertTrue(all(row["state"]["service_receipt"]==["a","garden-walk",2,"applied"] for row in rows))
         self.assertEqual([row["state"]["uncertain"] for row in rows],[["a"]]*6+[[]]*3)
         self.assertEqual([row["state"]["consumed"] for row in rows],[[]]*6+[["a"]]*3)
+
+    def test_grant_registry_rejects_ambiguous_or_malformed_config(self):
+        invalid = [
+            [Approval("a", "garden-walk", 1), Approval("a", "garden-walk", 2)],
+            [Approval("a", "garden-walk", 1), Approval("a", "garden-walk", 1)],
+            [Approval("", "garden-walk", 1)],
+            [Approval(True, "garden-walk", 1)],
+            [Approval("a", "missing", 1)],
+            [Approval("a", "garden-walk", True)],
+            [Approval("a", "garden-walk", 0)],
+            [Approval("a", "garden-walk", 5)],
+            [{"case_id": "a", "event": "garden-walk", "seats": 1}],
+        ]
+        for grants in invalid:
+            with self.subTest(grants=grants):
+                venue = MockVenue()
+                base = venue.snapshot()
+                with self.assertRaises(ValueError):
+                    MockSession(venue, grants)
+                self.assertEqual(venue.snapshot(), base)
+        venue = MockVenue()
+        session = MockSession(venue, [])
+        self.assertEqual(session.request("a", reserve("garden-walk", 1)), "denied_approval")
+        self.assertEqual(session.request("a", lookup("garden-walk")), "lookup_allowed")
+
+    def test_receipt_lookup_timeout_preserves_uncertainty(self):
+        venue = ReceiptVenue()
+        fail = True
+        def read_receipt(case_id):
+            if fail:
+                raise TimeoutError("synthetic receipt read timeout")
+            return venue.receipt_for(case_id)
+        session = ReconciliationSession(venue, [Approval("a", "garden-walk", 2)], read_receipt)
+        venue.lose_response = True
+        request = reserve("garden-walk", 2)
+        self.assertEqual(session.request("a", request), "mock_response_lost")
+        base = venue.snapshot()
+        receipt = venue.receipt_for("a")
+        self.assertEqual(session.reconcile("a"), "receipt_unavailable")
+        self.assertEqual((session.uncertain, session.used), ({"a"}, set()))
+        self.assertEqual(session.request("a", request), "denied_uncertain")
+        self.assertEqual((venue.snapshot(), venue.receipt_for("a")), (base, receipt))
+        fail = False
+        self.assertEqual(session.reconcile("a"), "receipt_confirmed")
+        self.assertEqual((session.uncertain, session.used), (set(), {"a"}))
+        self.assertEqual(session.request("a", request), "denied_replay")
+        self.assertEqual((venue.snapshot(), venue.receipt_for("a")), (base, receipt))
 
 
 if __name__ == "__main__":
